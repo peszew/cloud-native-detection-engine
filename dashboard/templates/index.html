@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cloud-Native SOC Dashboard</title>
+    <meta name="description" content="Real-time threat detection and response dashboard for the Cloud-Native Detection & Response Engine">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+    <!-- ─── Header ────────────────────────────────────────────────── -->
+    <header class="header">
+        <div class="header-left">
+            <span class="header-logo">🛡️</span>
+            <div>
+                <h1>Cloud-Native SOC</h1>
+                <div class="header-subtitle">Detection & Response Engine</div>
+            </div>
+        </div>
+        <div class="header-right">
+            <div class="status-badge">
+                <span class="status-dot"></span>
+                Engine Active
+            </div>
+        </div>
+    </header>
+
+    <!-- ─── Main Content ──────────────────────────────────────────── -->
+    <main class="main">
+
+        <!-- Stats Cards -->
+        <section class="stats-grid" id="stats-grid">
+            <div class="stat-card">
+                <div class="stat-label">Total Detections</div>
+                <div class="stat-value" id="stat-total">—</div>
+            </div>
+            <div class="stat-card severity-high">
+                <div class="stat-label">🔴 High Severity</div>
+                <div class="stat-value" id="stat-high">—</div>
+            </div>
+            <div class="stat-card severity-medium">
+                <div class="stat-label">🟡 Medium Severity</div>
+                <div class="stat-value" id="stat-medium">—</div>
+            </div>
+            <div class="stat-card severity-low">
+                <div class="stat-label">🟢 Low Severity</div>
+                <div class="stat-value" id="stat-low">—</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Alerts Dispatched</div>
+                <div class="stat-value" id="stat-dispatched">—</div>
+            </div>
+        </section>
+
+        <!-- Charts -->
+        <section class="charts-grid">
+            <div class="chart-card">
+                <h3>Detection Timeline</h3>
+                <div class="chart-container">
+                    <canvas id="timeline-chart"></canvas>
+                </div>
+            </div>
+            <div class="chart-card">
+                <h3>Severity Breakdown</h3>
+                <div class="chart-container">
+                    <canvas id="severity-chart"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- Detection Table -->
+        <section class="table-card">
+            <div class="table-header">
+                <h3>Recent Detections</h3>
+                <div class="filter-tabs">
+                    <button class="filter-tab active" data-filter="all" onclick="filterDetections('all', this)">All</button>
+                    <button class="filter-tab" data-filter="HIGH" onclick="filterDetections('HIGH', this)">High</button>
+                    <button class="filter-tab" data-filter="MEDIUM" onclick="filterDetections('MEDIUM', this)">Medium</button>
+                    <button class="filter-tab" data-filter="LOW" onclick="filterDetections('LOW', this)">Low</button>
+                </div>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Timestamp</th>
+                        <th>Source IP</th>
+                        <th>Protocol</th>
+                        <th>Classification</th>
+                        <th>Confidence</th>
+                        <th>Severity</th>
+                        <th>Dispatched</th>
+                    </tr>
+                </thead>
+                <tbody id="detections-tbody">
+                    <tr>
+                        <td colspan="8" class="loading">
+                            <div class="loading-spinner"></div>
+                            Loading detections...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+    </main>
+
+    <script>
+    // ─── State ───────────────────────────────────────────────────────
+    let timelineChart = null;
+    let severityChart = null;
+    let currentFilter = 'all';
+    const REFRESH_INTERVAL = 5000; // 5 seconds
+
+    // ─── Chart.js Defaults ───────────────────────────────────────────
+    Chart.defaults.color = '#94a3b8';
+    Chart.defaults.borderColor = '#1e293b';
+    Chart.defaults.font.family = "'Inter', sans-serif";
+
+    // ─── Fetch Helpers ───────────────────────────────────────────────
+    async function fetchStats() {
+        try {
+            const resp = await fetch('/api/stats');
+            return await resp.json();
+        } catch (e) {
+            console.error('Failed to fetch stats:', e);
+            return null;
+        }
+    }
+
+    async function fetchDetections(severity = null) {
+        try {
+            let url = '/api/detections?limit=50';
+            if (severity && severity !== 'all') url += `&severity=${severity}`;
+            const resp = await fetch(url);
+            return await resp.json();
+        } catch (e) {
+            console.error('Failed to fetch detections:', e);
+            return null;
+        }
+    }
+
+    // ─── Update Stat Cards ───────────────────────────────────────────
+    function updateStats(stats) {
+        if (!stats) return;
+        document.getElementById('stat-total').textContent = stats.total.toLocaleString();
+        document.getElementById('stat-high').textContent = (stats.by_severity?.HIGH || 0).toLocaleString();
+        document.getElementById('stat-medium').textContent = (stats.by_severity?.MEDIUM || 0).toLocaleString();
+        document.getElementById('stat-low').textContent = (stats.by_severity?.LOW || 0).toLocaleString();
+        document.getElementById('stat-dispatched').textContent = (stats.dispatched || 0).toLocaleString();
+    }
+
+    // ─── Timeline Chart ─────────────────────────────────────────────
+    function updateTimelineChart(stats) {
+        if (!stats?.timeline?.length) return;
+
+        const hours = [...new Set(stats.timeline.map(t => t.hour))].sort();
+        const highData = hours.map(h => {
+            const match = stats.timeline.find(t => t.hour === h && t.severity === 'HIGH');
+            return match ? match.count : 0;
+        });
+        const medData = hours.map(h => {
+            const match = stats.timeline.find(t => t.hour === h && t.severity === 'MEDIUM');
+            return match ? match.count : 0;
+        });
+        const lowData = hours.map(h => {
+            const match = stats.timeline.find(t => t.hour === h && t.severity === 'LOW');
+            return match ? match.count : 0;
+        });
+
+        const labels = hours.map(h => h ? h.substring(11, 16) : '—');
+
+        if (timelineChart) {
+            timelineChart.data.labels = labels;
+            timelineChart.data.datasets[0].data = highData;
+            timelineChart.data.datasets[1].data = medData;
+            timelineChart.data.datasets[2].data = lowData;
+            timelineChart.update('none');
+        } else {
+            const ctx = document.getElementById('timeline-chart').getContext('2d');
+            timelineChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'HIGH', data: highData, backgroundColor: 'rgba(239,68,68,0.7)', borderRadius: 4, barPercentage: 0.7 },
+                        { label: 'MEDIUM', data: medData, backgroundColor: 'rgba(245,158,11,0.7)', borderRadius: 4, barPercentage: 0.7 },
+                        { label: 'LOW', data: lowData, backgroundColor: 'rgba(34,197,94,0.7)', borderRadius: 4, barPercentage: 0.7 },
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'top', labels: { boxWidth: 12, padding: 16 } } },
+                    scales: {
+                        x: { stacked: true, grid: { display: false } },
+                        y: { stacked: true, beginAtZero: true, grid: { color: 'rgba(255,255,255,0.04)' } },
+                    },
+                },
+            });
+        }
+    }
+
+    // ─── Severity Doughnut ───────────────────────────────────────────
+    function updateSeverityChart(stats) {
+        if (!stats) return;
+
+        const data = [
+            stats.by_severity?.HIGH || 0,
+            stats.by_severity?.MEDIUM || 0,
+            stats.by_severity?.LOW || 0,
+        ];
+
+        if (severityChart) {
+            severityChart.data.datasets[0].data = data;
+            severityChart.update('none');
+        } else {
+            const ctx = document.getElementById('severity-chart').getContext('2d');
+            severityChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['HIGH', 'MEDIUM', 'LOW'],
+                    datasets: [{
+                        data,
+                        backgroundColor: ['#ef4444', '#f59e0b', '#22c55e'],
+                        borderWidth: 0,
+                        hoverOffset: 8,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '65%',
+                    plugins: {
+                        legend: { position: 'bottom', labels: { padding: 16, boxWidth: 12 } },
+                    },
+                },
+            });
+        }
+    }
+
+    // ─── Detection Table ─────────────────────────────────────────────
+    function updateTable(data) {
+        const tbody = document.getElementById('detections-tbody');
+        if (!data?.detections?.length) {
+            tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No detections yet. Connect to the honeypot to generate events.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = data.detections.map(d => {
+            const sevClass = (d.severity || '').toLowerCase();
+            const confPct = Math.round((d.confidence || 0) * 100);
+            const ts = d.timestamp ? new Date(d.timestamp).toLocaleString() : '—';
+            return `
+                <tr>
+                    <td>#${d.id}</td>
+                    <td>${ts}</td>
+                    <td class="ip-cell">${d.src_ip || '—'}</td>
+                    <td>${d.protocol || '—'}</td>
+                    <td>${d.label || '—'}</td>
+                    <td>
+                        <span class="confidence-bar"><span class="confidence-fill" style="width:${confPct}%"></span></span>
+                        ${confPct}%
+                    </td>
+                    <td><span class="severity-badge ${sevClass}">${d.severity || '—'}</span></td>
+                    <td>${d.dispatched ? '✅' : '—'}</td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    // ─── Filter Tabs ─────────────────────────────────────────────────
+    function filterDetections(severity, btn) {
+        currentFilter = severity;
+        document.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
+        btn.classList.add('active');
+        refreshData();
+    }
+
+    // ─── Refresh Loop ────────────────────────────────────────────────
+    async function refreshData() {
+        const [stats, detections] = await Promise.all([
+            fetchStats(),
+            fetchDetections(currentFilter),
+        ]);
+
+        updateStats(stats);
+        updateTimelineChart(stats);
+        updateSeverityChart(stats);
+        updateTable(detections);
+    }
+
+    // Initial load + auto-refresh
+    refreshData();
+    setInterval(refreshData, REFRESH_INTERVAL);
+    </script>
+</body>
+</html>

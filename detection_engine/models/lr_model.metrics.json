@@ -1,0 +1,57 @@
+{
+  "classification_report": {
+    "Benign": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 506.0
+    },
+    "Bot/Scanner": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 347.0
+    },
+    "Targeted Attack": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 147.0
+    },
+    "accuracy": 1.0,
+    "macro avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 1000.0
+    },
+    "weighted avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 1000.0
+    }
+  },
+  "cv_accuracy_mean": 1.0,
+  "cv_accuracy_std": 0.0,
+  "n_train": 4000,
+  "n_test": 1000,
+  "features": [
+    "login_attempts_5m",
+    "unique_usernames_5m",
+    "session_duration_s",
+    "commands_count",
+    "is_common_password",
+    "hour_of_day",
+    "is_high_risk_country",
+    "port_category",
+    "protocol_code",
+    "bytes_sent",
+    "request_rate_1m"
+  ],
+  "labels": [
+    "Benign",
+    "Bot/Scanner",
+    "Targeted Attack"
+  ]
+}

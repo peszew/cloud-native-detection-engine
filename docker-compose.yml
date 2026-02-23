@@ -1,0 +1,78 @@
+version: "3.9"
+
+services:
+  # ─── Honeypot ─────────────────────────────────────────────────────────
+  honeypot:
+    build: ./honeypot
+    container_name: honeypot
+    ports:
+      - "2222:2222" # SSH honeypot
+      - "8080:8080" # HTTP honeypot
+    volumes:
+      - shared-logs:/shared/logs
+    restart: unless-stopped
+    networks:
+      - detection-net
+
+  # ─── Detection Engine (ML Classifier + Log Watcher) ──────────────────
+  detection-engine:
+    build: ./detection_engine
+    container_name: detection-engine
+    volumes:
+      - shared-logs:/shared/logs:ro
+      - detections-db:/data
+    environment:
+      - N8N_WEBHOOK_URL=${N8N_WEBHOOK_URL:-http://n8n:5678/webhook/detection}
+      - LOG_DIR=/shared/logs
+      - DB_PATH=/data/detections.db
+    depends_on:
+      - honeypot
+    restart: unless-stopped
+    networks:
+      - detection-net
+
+  # ─── n8n (Automation / Incident Response) ─────────────────────────────
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=${N8N_BASIC_AUTH_USER:-admin}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_BASIC_AUTH_PASSWORD:-changeme}
+      - VT_API_KEY=${VT_API_KEY}
+      - ABUSEIPDB_API_KEY=${ABUSEIPDB_API_KEY}
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+    volumes:
+      - n8n-data:/home/node/.n8n
+    restart: unless-stopped
+    networks:
+      - detection-net
+
+  # ─── Dashboard (SOC Visibility) ──────────────────────────────────────
+  dashboard:
+    build: ./dashboard
+    container_name: dashboard
+    ports:
+      - "3000:3000"
+    volumes:
+      - detections-db:/data:ro
+    environment:
+      - DB_PATH=/data/detections.db
+    depends_on:
+      - detection-engine
+    restart: unless-stopped
+    networks:
+      - detection-net
+
+volumes:
+  shared-logs:
+  detections-db:
+  n8n-data:
+
+
+networks:
+  detection-net:
+    driver: bridge

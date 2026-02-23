@@ -1,0 +1,33 @@
+ssh:
+  port: 2222
+  banner: "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.6"
+  max_sessions: 50
+  fake_shell_prompt: "root@prod-payments-gw:~# "
+  allowed_commands:
+    - "ls"
+    - "cat"
+    - "whoami"
+    - "id"
+    - "uname"
+    - "pwd"
+
+http:
+  port: 8080
+  server_header: "Apache/2.4.57 (Ubuntu)"
+  decoy_paths:
+    - "/admin"
+    - "/login"
+    - "/wp-login.php"
+    - "/.env"
+    - "/api/v1/config"
+    - "/phpmyadmin"
+
+logging:
+  output_dir: "/shared/logs"
+  filename: "honeypot.jsonl"
+  max_size_mb: 100
+  rotation: true
+
+rate_limit:
+  max_connections_per_ip: 20
+  window_seconds: 60
